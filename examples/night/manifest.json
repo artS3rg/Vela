@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Vela · Ночная тема для example.org",
+  "version": "1.0",
+  "description": "Меняет цвета только на example.org.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://example.org/*"
+      ],
+      "css": [
+        "night.css"
+      ]
+    }
+  ]
+}

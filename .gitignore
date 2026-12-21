@@ -1,0 +1,13 @@
+/bin/
+/deps/
+/dist/
+/tests/*/
+/tests/*.exe
+/tests/*.txt
+/VelaData/
+*.pfx
+*.p12
+*.key
+*.user
+*.log
+.vs/
