@@ -9,10 +9,11 @@ using System.Web.Script.Serialization;
 using System.Text;
 using System.Diagnostics;
 using System.Threading;
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:AssemblyTitle("Vela")]
 [assembly:AssemblyProduct("Vela")]
 [assembly:AssemblyDescription("Vela • мини-браузер")]
-[assembly:AssemblyVersion("1.6.0.0")]
+[assembly:AssemblyVersion("1.6.1.0")]
 
 namespace Vela {
 static class Start {
@@ -24,6 +25,9 @@ static class Start {
     }
     static Assembly core;
     [STAThread] static void Main(string[] args) {
+        // Use the OS TLS policy for GitHub and Google on .NET Framework.
+        AppContext.SetSwitch("Switch.System.Net.DontEnableSchUseStrongCrypto",false);
+        AppContext.SetSwitch("Switch.System.Net.DontEnableSystemDefaultTlsVersions",false);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
