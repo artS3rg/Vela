@@ -6,7 +6,30 @@ using System.Windows.Forms;
 namespace Vela {
 partial class Shell {
     HintBox proxyField;
+    const int DirectMode=4;
     int proxyType;
+    bool ManualProxy=>proxyType>0 && proxyType<DirectMode;
+    bool NetworkPending=>state.NoProxy!=DirectConnection || (!state.NoProxy && (state.Proxy??"")!=activeProxy);
+    static void SetActiveNetwork(State settings) {
+        DirectConnection=settings.NoProxy;
+        activeProxy=DirectConnection?"":settings.Proxy??"";
+    }
+    void RestartNetwork() {
+        if(!NetworkPending || ending || isPrivate)return;
+        if(incognito!=null || pages.Any(t=>t.Downloads>0) || checkingUpdate || storeBusy || extensionsBusy) {
+            MessageBox.Show(this,"Закройте приватное окно и дождитесь завершения загрузок.","Перезапуск Vela");
+            return;
+        }
+        if(MessageBox.Show(this,"Перезапустить Vela для изменения подключения? Вкладки сохранятся. Несохранённые данные в формах могут пропасть.",
+            "Перезапуск Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        RestartAfterNetworkChange();
+    }
+    void RestartAfterNetworkChange() {
+        if(!SaveSession()){Info("Не удалось сохранить вкладки");return;}
+        Start.RestartForNetwork=true;
+        Close();
+        if(!ending)Start.RestartForNetwork=false;
+    }
     string proxyMessage="";
     static readonly string[] protocols={"","http","https","socks5"};
     static int NavHeight(int height)=>height<535?47:66;
@@ -19,26 +42,35 @@ partial class Shell {
             Controls.Add(proxyField);
         }
         var parts=(state.Proxy??"").Split(new[]{"://"},StringSplitOptions.None);
-        proxyType=parts.Length==2?Math.Max(0,Array.IndexOf(protocols,parts[0])):0;
+        proxyType=state.NoProxy?DirectMode:parts.Length==2?Math.Max(0,Array.IndexOf(protocols,parts[0])):0;
         proxyField.Text=parts.Length==2?parts[1]:"";
         proxyMessage="";PositionProxy();Invalidate();
     }
     void PositionProxy() {
         if(proxyField==null)return;
-        proxyField.Visible=mode==ScreenKind.Network && proxyType>0;
+        proxyField.Visible=mode==ScreenKind.Network && ManualProxy;
         if(!proxyField.Visible)return;
         int w=Math.Min(850,W-78);
         proxyField.SetBounds(D((W-w)/2+13),D(TopBar+80+NavHeight(H)+73)-proxyField.PreferredHeight/2,D(w-195),proxyField.PreferredHeight);
     }
     void SaveProxy() {
         if(isPrivate)return;
-        string input=proxyType==0?"":protocols[proxyType]+"://"+proxyField.Text.Trim();
-        if(!ProxyAddress(input,out var address))proxyMessage="Введите сервер и порт от 1 до 65535. Например, 127.0.0.1:8080";
-        else {
-            string old=state.Proxy;
+        string old=state.Proxy;
+        bool direct=state.NoProxy;
+        string address=old;
+        if(proxyType==0)address="";
+        if(ManualProxy && !ProxyAddress(protocols[proxyType]+"://"+proxyField.Text.Trim(),out address)) {
+            proxyMessage="Введите сервер и порт от 1 до 65535. Например, 127.0.0.1:8080";
+        } else {
+            // Keep the manual server when direct mode is selected.
+            state.NoProxy=proxyType==DirectMode;
             state.Proxy=address;
-            if(!state.Save()){state.Proxy=old;proxyMessage="Не удалось сохранить адрес";}
-            else proxyMessage="Сохранено. "+(address==activeProxy?"Настройка уже действует.":"Закройте все окна Vela и откройте снова.");
+            if(!state.Save()){
+                state.NoProxy=direct;state.Proxy=old;proxyMessage="Не удалось сохранить настройки";
+            } else {
+                if(environment==null && incognito==null)SetActiveNetwork(state);
+                proxyMessage=NetworkPending?"Сохранено. Для применения перезапустите Vela.":"Сохранено. Настройка уже действует.";
+            }
         }
         Invalidate();
     }
@@ -120,22 +152,28 @@ partial class Shell {
     }
     void NoteProxy(Graphics g,int x,int y,int w) {
         if(!isPrivate) {
-            var names=new[]{"Системный","HTTP","HTTPS","SOCKS5"};
-            for(int i=0;i<4;i++){
-                int id=i;
-                Button(g,new Rectangle(x+i*(w/4),y,w/4-5,37),names[i],()=>{
-                    proxyType=id;proxyMessage="";PositionProxy();if(id!=0)proxyField.Focus();
-                },i==proxyType);
+            var names=new[]{"Системный","HTTP","HTTPS","SOCKS5","Без прокси"};
+            int[] order={DirectMode,0,1,2,3};
+            for(int i=0;i<order.Length;i++){
+                int id=order[i];
+                Button(g,new Rectangle(x+i*(w/5),y,w/5-5,37),names[id],()=>{
+                    proxyType=id;proxyMessage="";PositionProxy();if(ManualProxy)proxyField.Focus();
+                },id==proxyType);
             }
-            if(proxyType!=0)Round(g,new Rectangle(x,y+53,w-168,40),10,PanelBg,Line);
-            else Label(g,"Использовать параметры Windows",x,y+53,w-175,40,15,Ink,true);
+            if(ManualProxy)Round(g,new Rectangle(x,y+53,w-168,40),10,PanelBg,Line);
+            else Label(g,proxyType==DirectMode?"Подключаться напрямую, без прокси Windows":"Использовать параметры Windows",x,y+53,w-175,40,15,Ink,true);
             Button(g,new Rectangle(x+w-153,y+53,148,40),"Сохранить",SaveProxy,true);
-            y+=106;
-            Label(g,proxyMessage==""?"Изменения вступят в силу после перезапуска всех окон Vela.":proxyMessage,x,y,w,22,14,Ink,true);
-            y+=26;
+            y+=104;
+            if(NetworkPending)Button(g,new Rectangle(x+w-153,y,148,35),"Перезапустить",RestartNetwork);
+            string hint=NetworkPending?"Есть изменения. Перезапустите Vela.":"Выберите режим подключения и нажмите «Сохранить».";
+            Label(g,proxyMessage==""?hint:proxyMessage,x,y,w-(NetworkPending?165:0),35,14,Ink,true);
+            y+=39;
         }
-        Label(g,"Сейчас используется "+(activeProxy==""?"системная настройка Windows":activeProxy),x,y,w,22,13,Mute);
-        Label(g,isPrivate?"Прокси настраивается в обычном окне.":"Прокси для веб-страниц. Введите адрес и порт без логина и пароля.",x,y+24,w,22,13,Mute);
+        string active=DirectConnection?"без прокси":activeProxy==""?"системные настройки Windows":activeProxy;
+        Label(g,"Текущее подключение — "+active,x,y,w,22,13,Mute);
+        Label(g,isPrivate?"Прокси настраивается в обычном окне.":proxyType==DirectMode?
+            "Режим «Без прокси» охватывает сайты, обновления Vela и загрузку расширений.":
+            "Для ручного прокси укажите сервер и порт без логина и пароля.",x,y+23,w,22,13,Mute);
     }
 }
 }

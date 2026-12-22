@@ -13,12 +13,12 @@ using System.Threading;
 [assembly:AssemblyTitle("Vela")]
 [assembly:AssemblyProduct("Vela")]
 [assembly:AssemblyDescription("Vela • мини-браузер")]
-[assembly:AssemblyVersion("1.6.1.0")]
+[assembly:AssemblyVersion("1.6.2.0")]
 
 namespace Vela {
 static class Start {
     internal static string Folder;
-    internal static bool Portable;
+    internal static bool Portable,RestartForNetwork;
     internal static byte[] Resource(string name) {
         using (var src=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using (var dest=new MemoryStream()) { src.CopyTo(dest); return dest.ToArray(); }
@@ -43,6 +43,9 @@ static class Start {
                 var loader=Resource("WebLoader");
                 if (!File.Exists(target) || !File.ReadAllBytes(target).SequenceEqual(loader)) File.WriteAllBytes(target,loader);
                 Run(dir,args);
+            }
+            if(RestartForNetwork) {
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath,portable?"--portable":""){UseShellExecute=false})?.Dispose();
             }
         } catch(Exception e) {
 #if CHECKS
@@ -74,8 +77,9 @@ public class State {
     public bool BlockCookies {get;set;}=true;
     public bool SavePasswords {get;set;}=true;
     public string Proxy {get;set;}="";
+    public bool NoProxy {get;set;}
     public State PrivateCopy()=>new State{Limit=Limit,Block=Block,BlockCookies=BlockCookies,
-        SavePasswords=false,Proxy=Proxy,Minutes=Minutes,Engine=Engine,SearchRevision=1};
+        SavePasswords=false,Proxy=Proxy,NoProxy=NoProxy,Minutes=Minutes,Engine=Engine,SearchRevision=1};
     public int Minutes {get;set;}=15;
     public string Engine {get;set;}="Google";
     public int SearchRevision {get;set;}

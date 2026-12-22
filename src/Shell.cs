@@ -12,15 +12,8 @@ using Microsoft.Web.WebView2.Core;
 namespace Vela {
 class HintBox : TextBox {
     public string Hint="";
-    public bool SelectOnClick;
-    bool firstClick;
     protected override void WndProc(ref Message m) {
-        if(m.Msg==0x201)firstClick=SelectOnClick && !Focused;
         base.WndProc(ref m);
-        if(m.Msg==0x202 && firstClick){
-            firstClick=false;
-            if(Focused && SelectionLength==0)SelectAll();
-        }
         if(m.Msg==15 && TextLength==0 && !IsDisposed && IsHandleCreated) {
             using(var g=CreateGraphics())TextRenderer.DrawText(g,Hint,Font,new Rectangle(2,0,Width-2,Height),
                 Color.FromArgb(181,181,181),TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
@@ -63,6 +56,7 @@ partial class Shell : Form {
     static ApplicationContext lifetime;
     static Shell normal,incognito;
     static string activeProxy;
+    internal static bool DirectConnection {get;private set;}
     static Task<CoreWebView2Environment> environment;
     static void OpenShell(string[] args,State settings,bool hiddenHistory) {
         var window=new Shell(args,settings,hiddenHistory);
@@ -76,7 +70,7 @@ partial class Shell : Form {
     internal static void Launch(ApplicationContext context,string[] args) {
         lifetime=context;
         var prefs=State.Read();
-        activeProxy=prefs.Proxy??"";
+        SetActiveNetwork(prefs);
         bool priv=args.Contains("--private");
         OpenShell(args,priv?prefs.PrivateCopy():prefs,priv);
     }
@@ -131,35 +125,34 @@ partial class Shell : Form {
         Size=new Size(Math.Min(available.Width,D(1170)),Math.Min(available.Height,D(800)));
         Location=new Point(available.Left+(available.Width-Width)/2,available.Top+(available.Height-Height)/2);
         Controls.Add(surface);
-        address.SelectOnClick=true;
+        // Keep the address editor out of WinForms' automatic focus traversal.
+        address.TabStop=false;
         foreach (var t in new[]{address,search}) {
             t.BorderStyle=BorderStyle.None;
             t.Font=new Font("Segoe UI",(t==address?14:16)*scale,FontStyle.Regular,GraphicsUnit.Pixel);
             t.ForeColor=Ink; t.BackColor=t==address?Field:SearchBg;
             t.MaxLength=8192;
             t.ShortcutsEnabled=true;
-            t.Visible=t==address;
-            t.GotFocus+=(s,e)=>{if(t==address)editing=true;Invalidate();};
+            t.Visible=false;
+            t.GotFocus+=(s,e)=>Invalidate();
             t.LostFocus+=(s,e)=>{
-                if(t==address && !minimized && !restorePending){editing=false;Sync();}
+                if(t==address)EndAddress(true);
                 Invalidate();
             };
             t.TextChanged+=(s,e)=>Invalidate();
             t.KeyDown+=(s,e)=>{
                 if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; Submit(t); }
-                if(e.KeyCode==Keys.Escape) { e.SuppressKeyPress=true; t.Clear(); FocusPage(); Sync(); }
+                if(e.KeyCode==Keys.Escape) { e.SuppressKeyPress=true; if(t==address)EndAddress(false);else t.Clear(); FocusPage(); Sync(); }
             };
             Controls.Add(t);
         }
         total=Meter.Bytes(ownId);
         Shown+=async (s,e)=>{
             if(!isPrivate && Hello.Required) {
-                address.Visible=false;
                 if(!await VerifyHello("Открыть обычное окно Vela")) {
                     if(!ending)Close();
                     return;
                 }
-                if(!ending)address.Visible=true;
             }
             if(ending)return;
             started=true;
@@ -193,13 +186,45 @@ partial class Shell : Form {
     HintBox restoreField;
     Page restoreTab;
     int restoreStart,restoreLength;
-    string draft;
+    string addressDraft,draftUrl;
+    int draftStart,draftLength;
+    void BeginAddress() {
+        if(ending || current==null || !started || minimized)return;
+        if(editing){address.Focus();return;}
+        bool resume=addressDraft!=null && draftUrl==current.Url;
+        address.Text=resume?addressDraft:current.Url;
+        addressDraft=null;
+        editing=true;
+        address.Visible=true;
+        address.Focus();
+        if(resume)address.Select(draftStart,draftLength);
+        else address.SelectAll();
+        Invalidate();
+    }
+    void EndAddress(bool keepDraft) {
+        if(!keepDraft)addressDraft=null;
+        if(!editing)return;
+        editing=false;
+        if(keepDraft && !ending && current!=null && address.Text!=current.Url) {
+            addressDraft=address.Text;draftUrl=current.Url;
+            draftStart=address.SelectionStart;draftLength=address.SelectionLength;
+        }
+        address.Select(0,0);
+        address.Visible=false;
+        if(ActiveControl==address)ActiveControl=null;
+        address.Text=current?.Url??"";
+        Invalidate();
+    }
+    protected override void OnDeactivate(EventArgs e) {
+        EndAddress(true);
+        base.OnDeactivate(e);
+    }
     void RememberFocus() {
         if(restorePending || minimized || current==null)return;
+        EndAddress(true);
         restorePending=true;restoreTab=current;
-        restoreField=address.Focused?address:search.Focused?search:proxyField?.Focused==true?proxyField:null;
+        restoreField=search.Focused?search:proxyField?.Focused==true?proxyField:null;
         if(restoreField==null)return;
-        draft=restoreField.Text;
         restoreStart=restoreField.SelectionStart;restoreLength=restoreField.SelectionLength;
     }
     void RestoreFocus() {
@@ -207,14 +232,11 @@ partial class Shell : Form {
         restorePending=false;
         var field=restoreField;restoreField=null;
         var tab=restoreTab;restoreTab=null;
-        var text=draft;draft=null;
-        if(tab!=current)return;
+        if(tab!=current || editing)return;
         if(field!=null && field.Visible) {
             field.Focus();
-            if(field==address){editing=true;field.Text=text;}
             field.Select(restoreStart,restoreLength);
         } else {
-            editing=false;address.Select(0,0);
             FocusPage();Sync();
         }
     }
@@ -246,6 +268,7 @@ partial class Shell : Form {
         Invalidate();
     }
     void FocusPage() {
+        EndAddress(true);
         ActiveControl=null;
         if(mode==ScreenKind.Web && current!=null) {
             if(current.Home) search.Focus();
@@ -259,6 +282,7 @@ partial class Shell : Form {
         if(ending || current==null) return;
         PositionAddress();
         if(current.Home)search.Top=D(SearchBox.Y+29)-search.PreferredHeight/2;
+        if(draftUrl!=current.Url)addressDraft=null;
         if(!editing && address.Text!=current.Url){address.Text=current.Url;address.SelectionStart=0;}
         bool web=mode==ScreenKind.Web;
         search.Visible=web && current.Home;
@@ -293,6 +317,7 @@ partial class Shell : Form {
     }
     void SelectTab(Page t,bool wake=true) {
         if(!pages.Contains(t))return;
+        EndAddress(false);
         ActiveControl=null;
         if(current!=null && current!=t){
             if(current.View!=null)current.View.IsVisible=false;
@@ -300,7 +325,7 @@ partial class Shell : Form {
         }
         current=t; t.Used=DateTime.UtcNow;t.NextCheck=DateTime.MinValue;
         mode=ScreenKind.Web; offset=0;
-        editing=false; search.Clear();
+        search.Clear();
         EnsureTab(); Sync();
         if(wake && t.Sleeping) _=Wake(t);
         else FocusPage();
@@ -335,7 +360,7 @@ partial class Shell : Form {
                 if(!SaveSession()){Info("Не удалось сохранить вкладки. Обновление отложено.");return;}
                 try { Releases.Prepare(newManifest,newProgram); }
                 catch {MessageBox.Show(this,"Не удалось подготовить обновление. Проверьте имя Vela.exe и право записи в его папку.","Обновление Vela");return;}
-            } else if(!SaveSession() && MessageBox.Show(this,"Не удалось сохранить список вкладок. Закрыть Vela без сохранения?","Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            } else if(!Start.RestartForNetwork && !SaveSession() && MessageBox.Show(this,"Не удалось сохранить список вкладок. Закрыть Vela без сохранения?","Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             ending=true;
             BeginInvoke(new Action(Shutdown));
             return;
@@ -371,7 +396,8 @@ partial class Shell : Form {
     }
     void Go(string url) {
         if(!Nav.Valid(url))return;
-        var t=current; mode=ScreenKind.Web; editing=false; ActiveControl=null;
+        EndAddress(false);
+        var t=current; mode=ScreenKind.Web; ActiveControl=null;
         search.Clear(); t.Error=""; t.Title=new Uri(url).Host;t.Url=new Uri(url).AbsoluteUri;
         Sync();
         if(t.Opening)return;
@@ -396,8 +422,8 @@ partial class Shell : Form {
         Save(); Invalidate();
     }
     bool IsCommand(Keys k) {
-        return k==(Keys.Control|Keys.Shift|Keys.P)||k==(Keys.Control|Keys.Shift|Keys.N)||k==(Keys.Control|Keys.T)||k==(Keys.Control|Keys.W)||k==(Keys.Control|Keys.L)||k==(Keys.Control|Keys.H)||k==(Keys.Control|Keys.D)
-            ||k==(Keys.Control|Keys.Shift|Keys.E)||k==(Keys.Control|Keys.Shift|Keys.O)||k==(Keys.Control|Keys.Shift|Keys.T)||k==(Keys.Control|Keys.R)||k==Keys.F5||k==Keys.F6
+        return k==(Keys.Control|Keys.Shift|Keys.P)||k==(Keys.Control|Keys.Shift|Keys.N)||k==(Keys.Control|Keys.T)||k==(Keys.Control|Keys.W)||k==(Keys.Control|Keys.H)||k==(Keys.Control|Keys.D)
+            ||k==(Keys.Control|Keys.Shift|Keys.E)||k==(Keys.Control|Keys.Shift|Keys.O)||k==(Keys.Control|Keys.Shift|Keys.T)||k==(Keys.Control|Keys.R)||k==Keys.F5
             ||k==(Keys.Alt|Keys.Left)||k==(Keys.Alt|Keys.Right)||k==(Keys.Control|Keys.Tab)||k==(Keys.Control|Keys.Shift|Keys.Tab)||k==(Keys.Shift|Keys.Escape)
             ||k==(Keys.Control|Keys.Oemcomma)||((k&Keys.Modifiers)==Keys.Control && (int)(k&Keys.KeyCode)>=49&&(int)(k&Keys.KeyCode)<=57);
     }
@@ -408,7 +434,6 @@ partial class Shell : Form {
             case Keys.Control|Keys.Shift|Keys.N:if(isPrivate)Add();else OpenOther();break;
             case Keys.Control|Keys.T:Add();break;
             case Keys.Control|Keys.W:ClosePage(current);break;
-            case Keys.Control|Keys.L:case Keys.F6:address.Focus();address.SelectAll();break;
             case Keys.Control|Keys.D: Mark();break;
             case Keys.Control|Keys.H:Toggle(ScreenKind.History);break;
             case Keys.Control|Keys.Shift|Keys.E:Toggle(ScreenKind.Extensions);break;

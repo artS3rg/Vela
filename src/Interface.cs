@@ -150,7 +150,11 @@ partial class Shell {
         var box=new Rectangle(118,50,W-318,38);
         Round(g,box,12,Field,address.Focused?Accent:Line);
         Glyph(g,current.Home?"search":"globe",139,69,Mute,.85f);
-        HitBox(box,()=>Command(Keys.Control|Keys.L),"Адрес страницы  ·  Ctrl+L");
+        if(!editing) {
+            bool empty=current.Url=="";
+            Label(g,empty?address.Hint:current.Url,157,50,(int)(address.Width/scale),38,14,empty?Mute:Ink);
+        }
+        HitBox(box,BeginAddress,"Нажмите, чтобы изменить адрес");
         bool mark=state.Bookmarks.Any(a=>a.Url==current.Url);
         if(StorePage!=null)Button(g,new Rectangle(W-406,54,126,30),storeBusy?"Загрузка…":"Установить",InstallFromStore,true);
         IconButton(g,W-258,69,"pip",(pip!=null?"Вернуть видео во вкладку":"Картинка в картинке")+"  ·  Ctrl+Shift+P",ToggleVideo,pip!=null,pip!=null || (current.View!=null && !current.Opening && mode==ScreenKind.Web));

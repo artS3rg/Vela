@@ -27,12 +27,14 @@ partial class Shell {
             await browser.ExecuteScriptAsync("window.testBox=document.createElement('input');document.body.prepend(testBox);testBox.focus();testBox.value='hello';testBox.setSelectionRange(2,2)");
             await MinRestore();
             Check(!address.Focused && address.SelectionLength==0 && await browser.ExecuteScriptAsync("document.activeElement===testBox&&testBox.value==='hello'&&testBox.selectionStart===2")=="true","web page keeps input focus and caret, address not selected");
-            Command(Keys.Control|Keys.L);
-            Check(address.Focused && address.SelectionLength==address.Text.Length && address.SelectionLength>0,"Ctrl+L selects address");
+            ClickAddress();
+            Check(address.Focused && address.SelectionLength==address.Text.Length && address.SelectionLength>0,"click selects address");
             address.Text="pending search";address.Select(3,0);
             await MinRestore();
-            Check(address.Focused && address.Text=="pending search" && address.SelectionStart==3 && address.SelectionLength==0,"address draft and caret restored without selecting all");
-            FocusPage();Sync();await Task.Delay(250);
+            Check(!address.Focused && !editing && address.SelectionLength==0,"address inactive after restore");
+            ClickAddress();
+            Check(address.Focused && address.Text=="pending search" && address.SelectionStart==3 && address.SelectionLength==0,"draft and caret available on click");
+            EndAddress(false);FocusPage();Sync();await Task.Delay(250);
             Check(!address.Focused && address.Text==current.Url,"page focus");
             ToggleVideo();await WaitFor(()=>!videoPending);
             Check(pip==null && toast.Contains("Сначала"),"no player message");

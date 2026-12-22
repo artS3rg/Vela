@@ -18,10 +18,13 @@ static class Download {
             : host=="github.com" || host=="release-assets.githubusercontent.com" || host=="objects.githubusercontent.com";
     }
 
+    internal static HttpClientHandler Handler()=>new HttpClientHandler {
+        AllowAutoRedirect=false,UseCookies=false,UseDefaultCredentials=false,UseProxy=!Shell.DirectConnection
+    };
     public static async Task<byte[]> Bytes(string address,int limit,bool store=false) {
         var next=new Uri(address);
         using(var stop=new CancellationTokenSource(TimeSpan.FromSeconds(90)))
-        using(var client=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false,UseDefaultCredentials=false})) {
+        using(var client=new HttpClient(Handler())) {
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Vela/1.6 (Windows)");
             for(int step=0;step<6 && Allowed(next,store);step++) {
                 using(var reply=await client.GetAsync(next,HttpCompletionOption.ResponseHeadersRead,stop.Token).ConfigureAwait(false)) {

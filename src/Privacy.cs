@@ -26,7 +26,8 @@ partial class Shell {
         if(environment==null || environment.IsFaulted) {
             if(!ProxyAddress(activeProxy,out var proxy))throw new InvalidOperationException("Проверьте адрес прокси");
             var opt=new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true,EnableTrackingPrevention=true};
-            if(proxy!="")opt.AdditionalBrowserArguments="--proxy-server="+proxy;
+            if(DirectConnection)opt.AdditionalBrowserArguments="--no-proxy-server";
+            else if(proxy!="")opt.AdditionalBrowserArguments="--proxy-server="+proxy;
             environment=CoreWebView2Environment.CreateAsync(null,Path.Combine(Start.Folder,"Profile"),opt);
         }
         return await environment;

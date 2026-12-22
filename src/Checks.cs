@@ -31,6 +31,8 @@ partial class Shell {
         try {
             string root=Environment.GetEnvironmentVariable("VELA_FIXTURE");
             File.WriteAllText(report,"Checks\n");
+            var connectionPhase=Environment.GetEnvironmentVariable("VELA_CONNECTION_TEST");
+            if(!String.IsNullOrEmpty(connectionPhase)){await CheckConnection(root,connectionPhase);return;}
             var releasePhase=Environment.GetEnvironmentVariable("VELA_RELEASE_TEST");
             if(!String.IsNullOrEmpty(releasePhase)){await ReleaseChecks(releasePhase);return;}
             string extensionPhase=Environment.GetEnvironmentVariable("VELA_EXTENSION_TEST");
@@ -141,14 +143,14 @@ partial class Shell {
             Toggle(ScreenKind.History);
             Command(Keys.Control|Keys.T);
             await Task.Delay(200);
-            address.Focus();address.Text="https://example.org/";Submit(address);
+            BeginAddress();address.Text="https://example.org/";Submit(address);
             await WaitFor(()=>current.Title.Contains("Example Domain"),160);
             Check(current.Url.StartsWith("https://example.org/"),"public HTTPS test page");
             Add();
             search.Text="web browser";Submit(search);
             await WaitFor(()=>current.Web!=null && current.Web.Source.StartsWith("https://www.google.com/search?") && !current.Loading,200);
             Check(current.Web.Source.Contains("q=web%20browser")||current.Web.Source.Contains("q=web+browser"),"home search to Google");
-            address.Text="solar system";Submit(address);
+            BeginAddress();address.Text="solar system";Submit(address);
             await WaitFor(()=>current.Web!=null && (current.Web.Source.Contains("q=solar%20system")||current.Web.Source.Contains("q=solar+system"))&&!current.Loading,200);
             Check(new Uri(current.Web.Source).Host=="www.google.com","omnibox search to Google");
             File.AppendAllText(report,"DONE\n");
