@@ -63,6 +63,11 @@ partial class Shell {
                 case "globe":g.DrawEllipse(pen,-8,-8,16,16);g.DrawEllipse(pen,-3.5f,-8,7,16);seg(-7,0,7,0);break;
                 case "search":g.DrawEllipse(pen,-8,-8,12,12);seg(3,3,8,8);break;
                 case "book":seg(-6,-8,6,-8,6,8,0,4,-6,8,-6,-8);break;
+                case "proxy":
+                    g.DrawEllipse(pen,-9,3,5,5);g.DrawEllipse(pen,4,3,5,5);g.DrawEllipse(pen,-2.5f,-8,5,5);
+                    seg(-5,3,-1,-3);seg(1,-3,5,3);break;
+                case "direct":
+                    g.DrawEllipse(pen,-9,-2.5f,5,5);g.DrawEllipse(pen,4,-2.5f,5,5);seg(-4,0,4,0);break;
                 case "history":g.DrawArc(pen,-8,-8,16,16,-155,302);seg(-8,-8,-8,-3,-3,-3);seg(0,-4,0,0,4,2);break;
                 case "ram":Round(g,new Rectangle(-8,-6,16,12),2,Color.Transparent,color);for(int i=-5;i<7;i+=5){seg(i,-6,i,-8);seg(i,6,i,8);}seg(-4,-2,-4,2);seg(0,-2,0,2);seg(4,-2,4,2);break;
                 case "shield":seg(0,-9,7,-6,7,0,5,5,0,9,-5,5,-7,0,-7,-6,0,-9);seg(-3,0,-1,2,3,-2);break;

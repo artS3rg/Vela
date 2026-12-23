@@ -21,29 +21,56 @@ partial class Shell {
         return true;
     }
     static Task profileClosing=Task.CompletedTask;
-    static async Task<CoreWebView2Environment> GetEnvironment() {
+    // InPrivate ignores regular extension proxy settings. Keep sharing the engine
+    // while its startup arguments still match. Otherwise start InPrivate with
+    // the selected route in a separate data folder, without restarting normal tabs.
+    static string startupRoute;
+    Task<CoreWebView2Environment> isolated;
+    Task<CoreWebView2Environment> CurrentEnvironment=>isolated??environment;
+    static Task<CoreWebView2Environment> StartEnvironment(string folder) {
+        if(!ProxyAddress(activeProxy,out var proxy))throw new InvalidOperationException("Проверьте адрес прокси");
+        var opt=new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true,EnableTrackingPrevention=true};
+        if(DirectConnection)opt.AdditionalBrowserArguments="--no-proxy-server";
+        else if(proxy!="")opt.AdditionalBrowserArguments="--proxy-server="+proxy;
+        return CoreWebView2Environment.CreateAsync(null,Path.Combine(Start.Folder,folder),opt);
+    }
+    async Task<CoreWebView2Environment> GetEnvironment() {
         await profileClosing;
+        if(isolated!=null && !isolated.IsFaulted)return await isolated;
         if(environment==null || environment.IsFaulted) {
-            if(!ProxyAddress(activeProxy,out var proxy))throw new InvalidOperationException("Проверьте адрес прокси");
-            var opt=new CoreWebView2EnvironmentOptions{AreBrowserExtensionsEnabled=true,EnableTrackingPrevention=true};
-            if(DirectConnection)opt.AdditionalBrowserArguments="--no-proxy-server";
-            else if(proxy!="")opt.AdditionalBrowserArguments="--proxy-server="+proxy;
-            environment=CoreWebView2Environment.CreateAsync(null,Path.Combine(Start.Folder,"Profile"),opt);
+            startupRoute=RouteKey;
+            syncProxy=Directory.Exists(ProxyFolder);
+            environment=StartEnvironment("Profile");
+        } else if(isPrivate && startupRoute!=RouteKey) {
+            isolated=StartEnvironment("PrivateProfile");
+            return await isolated;
         }
         return await environment;
     }
-    Task<CoreWebView2Controller> NewController(CoreWebView2Environment env) {
-        if(!isPrivate)return env.CreateCoreWebView2ControllerAsync(surface.Handle);
-        var options=env.CreateCoreWebView2ControllerOptions();
-        options.ProfileName="VelaPrivate";options.IsInPrivateModeEnabled=true;
-        return env.CreateCoreWebView2ControllerAsync(surface.Handle,options);
+    async Task<CoreWebView2Controller> NewController() {
+        await networkGate.WaitAsync();
+        try {
+            var env=await GetEnvironment();
+            if(ending)throw new OperationCanceledException();
+            if(isPrivate) {
+                var options=env.CreateCoreWebView2ControllerOptions();
+                options.ProfileName="VelaPrivate";options.IsInPrivateModeEnabled=true;
+                return await env.CreateCoreWebView2ControllerAsync(surface.Handle,options);
+            }
+            var view=await env.CreateCoreWebView2ControllerAsync(surface.Handle);
+            view.IsVisible=false;
+            if(syncProxy) {
+                try {await ApplyConnection(env,DirectConnection,activeProxy);syncProxy=false;}
+                catch {view.Close();throw;}
+            }
+            return view;
+        } finally {networkGate.Release();}
     }
     async Task WithProfile(Func<CoreWebView2Profile,Task> action) {
         var existing=pages.FirstOrDefault(t=>t.View!=null)?.View;
         if(existing!=null) {await action(existing.CoreWebView2.Profile);return;}
-        var env=await GetEnvironment();
-        if(ending)return;
-        var view=await NewController(env);
+        var view=await NewController();
+        var env=view.CoreWebView2.Environment;
         try {
             view.IsVisible=false;
             if(!ending)await action(view.CoreWebView2.Profile);

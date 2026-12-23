@@ -7,18 +7,17 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using System.Text;
-using System.Diagnostics;
 using System.Threading;
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly:AssemblyTitle("Vela")]
 [assembly:AssemblyProduct("Vela")]
 [assembly:AssemblyDescription("Vela • мини-браузер")]
-[assembly:AssemblyVersion("1.6.2.0")]
+[assembly:AssemblyVersion("1.6.3.0")]
 
 namespace Vela {
 static class Start {
     internal static string Folder;
-    internal static bool Portable,RestartForNetwork;
+    internal static bool Portable;
     internal static byte[] Resource(string name) {
         using (var src=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using (var dest=new MemoryStream()) { src.CopyTo(dest); return dest.ToArray(); }
@@ -43,9 +42,6 @@ static class Start {
                 var loader=Resource("WebLoader");
                 if (!File.Exists(target) || !File.ReadAllBytes(target).SequenceEqual(loader)) File.WriteAllBytes(target,loader);
                 Run(dir,args);
-            }
-            if(RestartForNetwork) {
-                Process.Start(new ProcessStartInfo(Application.ExecutablePath,portable?"--portable":""){UseShellExecute=false})?.Dispose();
             }
         } catch(Exception e) {
 #if CHECKS

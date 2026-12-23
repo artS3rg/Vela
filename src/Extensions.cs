@@ -21,7 +21,7 @@ partial class Shell {
 
     // WebView2 also enumerates the runtime's clipboard and PDF components.
     static bool BuiltIn(string id) =>
-        id=="dgiklkfkllikcanfonkcabmbdfmgleag" || id=="mhjfbmdgcfjbbpaeojofohoefgiehjai";
+        id==ProxyExtension || id=="dgiklkfkllikcanfonkcabmbdfmgleag" || id=="mhjfbmdgcfjbbpaeojofohoefgiehjai";
 
     void ReadExtensions() { _=ManageExtensions(); }
 
@@ -37,6 +37,7 @@ partial class Shell {
             await WithProfile(async profile=>{
                 if(profile.IsInPrivateModeEnabled || ending)return;
                 if(folder!=null) {
+                    if(storeId==ProxyExtension)throw new InvalidDataException();
                     var added=await profile.AddBrowserExtensionAsync(folder);
                     selected=added.Id;
                     if(storeId!=null && selected!=storeId) {
@@ -82,6 +83,8 @@ partial class Shell {
             !data.TryGetValue("version",out var version) || !(version is string) || !data.ContainsKey("manifest_version"))
             throw new InvalidDataException();
         var preview=new StringBuilder();
+        if(data.TryGetValue("key",out var key) && key is string publicKey &&
+            Convert.ToBase64String(Convert.FromBase64String(publicKey))==ProxyKey)throw new InvalidDataException();
         string display=(string)name;
         if(display.StartsWith("__MSG_") && display.EndsWith("__") && display.Length>8 &&
             data.TryGetValue("default_locale",out var code) && code is string &&

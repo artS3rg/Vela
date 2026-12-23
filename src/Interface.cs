@@ -66,9 +66,9 @@ partial class Shell {
     Rectangle SearchBox {
         get {int w=Math.Min(W-108,586);return new Rectangle((W-w)/2,TopBar+(state.Bookmarks.Count>0 && !isPrivate?Math.Max(95,(int)((H-TopBar)*.29)): (int)((H-TopBar)*.404)-12),w,58);}
     }
-    void IconButton(Graphics g,int x,int y,string icon,string text,Action act,bool selected=false,bool enabled=true) {
+    void IconButton(Graphics g,int x,int y,string icon,string text,Action act,bool selected=false,bool enabled=true,Action other=null) {
         var box=new Rectangle(x-16,y-16,32,32);
-        if(enabled)HitBox(box,act,text);
+        if(enabled)HitBox(box,act,text,other);
         if(selected || (enabled&&box.Contains(mouse))) Round(g,box,8,selected?(box.Contains(mouse)?Ink:Accent):Hover);
         Glyph(g,icon,x,y,selected?Bg:enabled?Ink:C("656565"));
     }
@@ -159,9 +159,13 @@ partial class Shell {
         if(StorePage!=null)Button(g,new Rectangle(W-406,54,126,30),storeBusy?"Загрузка…":"Установить",InstallFromStore,true);
         IconButton(g,W-258,69,"pip",(pip!=null?"Вернуть видео во вкладку":"Картинка в картинке")+"  ·  Ctrl+Shift+P",ToggleVideo,pip!=null,pip!=null || (current.View!=null && !current.Opening && mode==ScreenKind.Web));
         IconButton(g,W-221,69,mark?"starred":"star","Закладка  ·  Ctrl+D",Mark,mark,!current.Home);
-        IconButton(g,W-177,69,"shield","Реклама и трекеры  ·  "+(state.Block?current.Blocked+" запросов в фильтре":"выключено"),()=>UpdateProfile(!state.Block,state.SavePasswords),state.Block);
-        IconButton(g,W-139,69,"book","Закладки  ·  Ctrl+Shift+O",()=>Toggle(ScreenKind.Favorites),mode==ScreenKind.Favorites);
-        IconButton(g,W-101,69,"history","История  ·  Ctrl+H",()=>Toggle(ScreenKind.History),mode==ScreenKind.History);
+        string proxyTip=isPrivate?"Подключение — "+RouteName+"  ·  Изменить в обычном окне":
+            "Прокси — "+RouteName+"\nНажмите, чтобы "+(DirectConnection?(String.IsNullOrEmpty(state.Proxy)?"включить системный режим":"включить прокси"):"подключаться напрямую")+
+            "\nПравая кнопка — настройки прокси";
+        IconButton(g,W-177,69,DirectConnection?"direct":"proxy",networkBusy?"Переключаем подключение…":proxyTip,
+            ToggleProxy,!DirectConnection && activeProxy!="",!networkBusy,()=>Toggle(ScreenKind.Network));
+        IconButton(g,W-139,69,"shield","Реклама и трекеры  ·  "+(state.Block?current.Blocked+" запросов в фильтре":"выключено"),()=>UpdateProfile(!state.Block,state.SavePasswords),state.Block);
+        IconButton(g,W-101,69,"book","Закладки  ·  Ctrl+Shift+O",()=>Toggle(ScreenKind.Favorites),mode==ScreenKind.Favorites);
         IconButton(g,W-63,69,"ram","Память  ·  "+Meter.Format(total)+"  ·  Shift+Esc",()=>Toggle(ScreenKind.Memory),mode==ScreenKind.Memory);
         IconButton(g,W-25,69,"settings","Настройки  ·  Ctrl+,",()=>Toggle(ScreenKind.Settings),mode>=ScreenKind.Settings);
         Fill(g,Line,0,97,W+1,1);
@@ -230,11 +234,20 @@ partial class Shell {
         int w=Math.Min(850,W-78),x=(W-w)/2,top=TopBar+23;
         bool mem=mode==ScreenKind.Memory, hist=mode==ScreenKind.History;
         string title=mem?"Память":hist?"История":mode==ScreenKind.Favorites?"Закладки":"Настройки";
-        Label(g,title,x,top,mode>=ScreenKind.Settings&&!isPrivate?w-420:w-240,48,w<600?24:30,Ink,true);
+        bool compact=w<730;
+        int tools=isPrivate?242:compact?376:538;
+        Label(g,title,x,top,mode>=ScreenKind.Settings?w-tools:w-240,48,w<610?24:30,Ink,true);
         IconButton(g,x+w-15,top+22,"close","Закрыть  ·  Esc",()=>Toggle(mode));
         if(mode>=ScreenKind.Settings){
-            Button(g,new Rectangle(x+w-245,top+5,195,36),isPrivate?"Обычное окно":"Приватное окно",OpenOther,false,"shield");
-            if(!isPrivate)Button(g,new Rectangle(x+w-413,top+5,158,36),checkingUpdate?"Проверяем…":"Обновления",CheckForUpdate);
+            int privateWidth=compact?152:176, edge=x+w-48-privateWidth;
+            Button(g,new Rectangle(edge,top+5,privateWidth,36),isPrivate?"Обычное окно":"Приватное окно",OpenOther,false,compact?null:"shield");
+            if(!isPrivate) {
+                int updateWidth=compact?117:145;
+                edge-=updateWidth+8;
+                Button(g,new Rectangle(edge,top+5,updateWidth,36),checkingUpdate?"Проверяем…":"Обновления",CheckForUpdate);
+                if(compact)IconButton(g,edge-25,top+23,"history","История  ·  Ctrl+H",()=>Toggle(ScreenKind.History));
+                else Button(g,new Rectangle(edge-140,top+5,132,36),"История",()=>Toggle(ScreenKind.History),false,"history");
+            }
             Settings(g,x,top+57,w);return;
         }
         if(hist&&state.History.Count>0)Button(g,new Rectangle(x+w-214,top+6,163,34),"Очистить историю",ClearHistory);

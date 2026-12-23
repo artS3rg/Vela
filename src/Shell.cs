@@ -341,6 +341,7 @@ partial class Shell : Form {
     void ClosePage(Page t) {
         int i=pages.IndexOf(t);
         if(i<0)return;
+        if(networkBusy && pages.Count==1){Info("Дождитесь смены подключения");return;}
         if(t.Downloads>0 && MessageBox.Show(this,"Загрузка файла может прерваться. Закрыть вкладку?","Vela",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
         if(!t.Auxiliary && Nav.Valid(t.Url))recent.Push(t.Url);
         var opener=t.Opener;
@@ -355,12 +356,13 @@ partial class Shell : Form {
         if(!readyToExit && e.CloseReason==CloseReason.UserClosing) {
             e.Cancel=true;
             if(ending)return;
+            if(networkBusy){Info("Дождитесь смены подключения");return;}
             if(pages.Any(t=>t.Downloads>0) && MessageBox.Show(this,"Есть активные загрузки. Закрыть Vela?","Vela",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
             if(newProgram!=null) {
                 if(!SaveSession()){Info("Не удалось сохранить вкладки. Обновление отложено.");return;}
                 try { Releases.Prepare(newManifest,newProgram); }
                 catch {MessageBox.Show(this,"Не удалось подготовить обновление. Проверьте имя Vela.exe и право записи в его папку.","Обновление Vela");return;}
-            } else if(!Start.RestartForNetwork && !SaveSession() && MessageBox.Show(this,"Не удалось сохранить список вкладок. Закрыть Vela без сохранения?","Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            } else if(!SaveSession() && MessageBox.Show(this,"Не удалось сохранить список вкладок. Закрыть Vela без сохранения?","Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             ending=true;
             BeginInvoke(new Action(Shutdown));
             return;
@@ -378,8 +380,10 @@ partial class Shell : Form {
         try {
             Hide();
             var exited=new TaskCompletionSource<bool>();
+            var environment=CurrentEnvironment;
             var env=environment!=null && environment.Status==TaskStatus.RanToCompletion?environment.Result:null;
-            bool running=pages.Any(p=>p.View!=null) && !((isPrivate?normal:incognito)?.pages.Any(p=>p.View!=null)??false);
+            var other=isPrivate?normal:incognito;
+            bool running=pages.Any(p=>p.View!=null) && (other==null || other.CurrentEnvironment!=environment || !other.pages.Any(p=>p.View!=null));
             if(env!=null && running)env.BrowserProcessExited+=(s,e)=>exited.TrySetResult(true);
             foreach(var t in pages)Release(t);
             if(env!=null && running) await Task.WhenAny(exited.Task,Task.Delay(5000));

@@ -95,9 +95,8 @@ partial class Shell {
         bool Alive()=>!ending && t.Generation==token && pages.Contains(t);
         Sync();
         try {
-            var env=await GetEnvironment();
-            if(!Alive())return;
-            var view=await NewController(env);
+            var view=await NewController();
+            var env=view.CoreWebView2.Environment;
             if(!Alive()){view.Close();return;}
             view.IsVisible=false; view.Bounds=surface.ClientRectangle;
             view.DefaultBackgroundColor=Bg;
@@ -188,7 +187,7 @@ partial class Shell {
                 if(!lost && e.ProcessFailedKind!=CoreWebView2ProcessFailedKind.RenderProcessExited)return;
                 Later(()=>{
                     if(!Alive()) return;
-                    if(lost)environment=null;
+                    if(lost) {if(isolated!=null)isolated=null;else environment=null;}
                     Release(t);t.Error="Процесс страницы остановился";Sync();
                 });
             };
@@ -305,6 +304,7 @@ partial class Shell {
             long sum=Meter.Bytes(ownId);
             var other=isPrivate?normal:incognito;
             bool changed=false;
+            var environment=CurrentEnvironment;
             if(environment!=null && environment.Status==TaskStatus.RanToCompletion && (pages.Any(t=>t.View!=null) || (other?.pages.Any(t=>t.View!=null)??false))) {
                 if(trimming||pages.Any(t=>t.Opening))return;
                 var read=environment.Result.GetProcessExtendedInfosAsync();
@@ -337,6 +337,12 @@ partial class Shell {
                     t.Memory=value;
                 }
             }
+            var second=other?.CurrentEnvironment;
+            if(second!=null && second!=environment && second.Status==TaskStatus.RanToCompletion && other.pages.Any(t=>t.View!=null))
+                foreach(var process in second.Result.GetProcessInfos()) {
+                    long bytes=Meter.Bytes((int)process.ProcessId);
+                    if(sum>=0 && bytes>0)sum+=bytes;
+                }
             nextSample=DateTime.UtcNow.AddSeconds(mode==ScreenKind.Memory?3:9);
             bool totalChanged=Meter.Format(total)!=Meter.Format(sum);
             total=sum;
