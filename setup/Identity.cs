@@ -16,29 +16,34 @@ using Windows.Management.Deployment;
 [assembly: AssemblyTitle("Регистрация Vela")]
 [assembly: AssemblyProduct("Vela")]
 [assembly: AssemblyDescription("Группировка процессов Vela в Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
-static class VelaIdentity {
+sealed class VelaIdentity : Registration {
     const string Family="ArtS3rg.Vela_yrzd60atzdtpe";
     const string ExpectedPackage="ArtS3rg.Vela_1.0.0.0_neutral__yrzd60atzdtpe";
     const string PackageHash="1F4DDE8D752558B6560755ED39D7B3F34B79B9F0E1EC30B12918CFEA2391594B";
     const string CertHash="3B4BA8FFEDA97836169E2E0D5DFF1F4E8CFEB13BBDF701904000EED7B2A10719";
-    const int OtherFolder=2, Declined=3, Missing=4, Failed=5, CleanupFailed=6;
     static string Home=>Application.StartupPath;
     static string Marker=>Path.Combine(Home,"Vela.registration");
     static string Msix=>Path.Combine(Home,"Vela.Identity.msix");
 
     [DllImport("kernelbase.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int GetPackagePathByFullName2(string name,int kind,ref int length,StringBuilder path);
-    static int State() {
+    protected override string Current() {
         var pkg=new PackageManager().FindPackagesForUser("",Family).SingleOrDefault();
-        if(pkg==null)return Missing;
-        if(pkg.Id.FullName!=ExpectedPackage)return OtherFolder;
+        if(pkg==null)return null;
+        if(pkg.Id.FullName!=ExpectedPackage)throw new NotSupportedException();
         int n=32768;
         var path=new StringBuilder(n);
-        if(GetPackagePathByFullName2(pkg.Id.FullName,5,ref n,path)!=0)return Failed;
-        return String.Equals(path.ToString().TrimEnd('\\'),Home.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)?0:OtherFolder;
+        int error=GetPackagePathByFullName2(pkg.Id.FullName,5,ref n,path);
+        if(error!=0 || path.Length==0 || !Path.IsPathRooted(path.ToString()))
+            throw new IOException("Windows не вернула папку Vela.");
+        return path.ToString();
+    }
+    int State() {
+        var path=Current();
+        return path==null?Missing:Same(path,Home)?Ok:OtherFolder;
     }
 
     static void CheckHash(Stream stream,string expected) {
@@ -81,7 +86,7 @@ static class VelaIdentity {
             if(MessageBox.Show("Чтобы объединить процессы, Windows должна доверять подписи пакета Vela.\n\n"+
                 "Временно добавить сертификат Vela (artS3rg) в «Доверенные лица» для всех пользователей компьютера? "+
                 "Установщик уберёт добавленную запись сразу после регистрации. Корневые сертификаты не изменятся.\n\n"+
-                "Если выбрать «Нет», браузер продолжит работать без группировки.",
+                "Если выбрать «Нет», текущая привязка группировки не изменится.",
                 "Группировка процессов Vela",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2,MessageBoxOptions.DefaultDesktopOnly)!=DialogResult.Yes)return Declined;
             if(done.WaitOne(0))return Declined;
@@ -115,23 +120,52 @@ static class VelaIdentity {
         };
         return task.Task.GetAwaiter().GetResult();
     }
-    static int Register() {
-        int state=State();
-        if(state!=Missing)return state;
-        var options=new AddPackageOptions {ExternalLocationUri=new Uri(Home)};
+    protected override void Add(string directory) {
+        var options=new AddPackageOptions {ExternalLocationUri=new Uri(directory)};
         var result=Complete(new PackageManager().AddPackageByUriAsync(new Uri(Msix),options));
         if(result.ExtendedErrorCode!=null)throw result.ExtendedErrorCode;
-        if(State()!=0)return Failed;
-        File.WriteAllText(Marker,ExpectedPackage);
-        return 0;
     }
-    static int Install() {
-        int state=State();
-        if(state!=Missing)return state;
+    protected override void RemoveAt(string directory) {
+        if(!Same(Current(),directory))throw new IOException();
+        var result=Complete(new PackageManager().RemovePackageAsync(ExpectedPackage));
+        if(result.ExtendedErrorCode!=null)throw result.ExtendedErrorCode;
+    }
+    protected override void Mark() {
+        if(File.Exists(Marker)) {
+            if(File.ReadAllText(Marker)!=ExpectedPackage)throw new InvalidDataException();
+            return;
+        }
+        using(var file=new FileStream(Marker,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+        using(var writer=new StreamWriter(file))writer.Write(ExpectedPackage);
+    }
+
+    // Vela keeps the ordinary profile outside MSIX. Hold its existing lock only
+    // during the switch. No copies, merges, edits or deletion of profile files.
+    static FileStream LockIfPresent(string folder) {
+        if(folder==null)return null;
+        string path=Path.Combine(folder,"active.lock");
+        return File.Exists(path)?File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None):null;
+    }
+    int Register(string previous) {
+        var local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var cache=Path.Combine(local,"Packages",Family,"LocalCache","Local","VelaBrowser");
+        if(previous!=null && !Same(previous,Home) && Directory.Exists(cache))return Failed;
+        try {
+            using(var profile=LockIfPresent(Path.Combine(local,"VelaBrowser")))
+            using(var portable=LockIfPresent(previous==null?null:Path.Combine(previous,"VelaData")))
+                return Transfer(previous,Home);
+        } catch(IOException) {return Busy;}
+    }
+    int Install() {
+        var previous=Current();
+        if(Same(previous,Home)) {Mark();return Ok;}
+        if(!File.Exists(Path.Combine(Home,"Vela.exe")) || !File.Exists(Path.Combine(Home,"resources.pri")) ||
+           !File.Exists(Path.Combine(Home,"Assets","Square44x44Logo.png")))return Failed;
+        if(File.Exists(Marker) && File.ReadAllText(Marker)!=ExpectedPackage)return Failed;
         using(var file=File.OpenRead(Msix))
         using(var cert=Certificate()) {
             CheckHash(file,PackageHash);
-            if(Trusted(cert))return Register();
+            if(Trusted(cert))return Register(previous);
             var id=Guid.NewGuid();
             using(var ready=CreateSignal(id,"ready"))
             using(var done=CreateSignal(id,"done"))
@@ -141,7 +175,7 @@ static class VelaIdentity {
                 int status=Declined;
                 try {
                     while(!child.HasExited && !ready.WaitOne(100)) { }
-                    if(!child.HasExited && Trusted(cert))status=Register();
+                    if(!child.HasExited && Trusted(cert))status=Register(previous);
                 } finally {
                     done.Set();
                     child.WaitForExit();
@@ -150,16 +184,14 @@ static class VelaIdentity {
             }
         }
     }
-    static int Remove() {
-        if(!File.Exists(Marker) || File.ReadAllText(Marker)!=ExpectedPackage)return 0;
-        var state=State();
-        if(state==Failed)return Failed;
-        if(state==0) {
-            var result=Complete(new PackageManager().RemovePackageAsync(ExpectedPackage));
-            if(result.ExtendedErrorCode!=null || State()==0)return Failed;
+    int Remove() {
+        if(!File.Exists(Marker) || File.ReadAllText(Marker)!=ExpectedPackage)return Ok;
+        if(State()==Ok) {
+            RemoveAt(Home);
+            if(State()==Ok)return Failed;
         }
         File.Delete(Marker);
-        return 0;
+        return Ok;
     }
     [MTAThread]
     static int Main(string[] args) {
@@ -167,9 +199,15 @@ static class VelaIdentity {
             if(args.Length==2 && args[0]=="--trust" && Guid.TryParseExact(args[1],"N",out var id))
                 return TemporaryTrust(id);
             if(args.Length==1) {
-                if(args[0]=="--inspect")return State();
-                if(args[0]=="--register")return Install();
-                if(args[0]=="--remove")return Remove();
+                var registration=new VelaIdentity();
+                if(args[0]=="--inspect")return registration.State();
+                using(var guard=new Mutex(true,@"Local\Vela.Setup.Registration",out var owner)) {
+                    if(!owner)return Busy;
+                    try {
+                        if(args[0]=="--register")return registration.Install();
+                        if(args[0]=="--remove")return registration.Remove();
+                    } finally {guard.ReleaseMutex();}
+                }
             }
         } catch(System.ComponentModel.Win32Exception e) when(e.NativeErrorCode==1223) {
             return Declined;

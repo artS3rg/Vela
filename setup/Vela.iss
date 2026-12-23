@@ -22,7 +22,7 @@ UninstallDisplayName=Vela
 VersionInfoCompany=artS3rg
 VersionInfoDescription=Установка Vela
 VersionInfoProductName=Vela
-VersionInfoVersion={#ProductVersion}.0
+VersionInfoVersion={#ProductVersion}.2
 WizardStyle=modern dynamic
 WizardSmallImageFile=..\bin\setup\icons\Assets\Square150x150Logo.png
 WizardImageFile=..\bin\setup\banner.bmp
@@ -47,7 +47,7 @@ ConfirmUninstall=Удалить Vela и её ярлыки? Закладки, и�
 [Tasks]
 Name: "startmenu"; Description: "Добавить Vela в меню «Пуск»"; GroupDescription: "Ярлыки"
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Ярлыки"
-Name: "grouping"; Description: "Объединить процессы Vela и WebView2"; GroupDescription: "Диспетчер задач  ·  потребуется подтверждение администратора"; MinVersion: 10.0.19041
+Name: "grouping"; Description: "Включить группировку или перенести её из прежней папки Vela"; GroupDescription: "Диспетчер задач  ·  может потребоваться подтверждение администратора"; MinVersion: 10.0.19041
 
 [Files]
 Source: "..\deps\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
@@ -68,6 +68,7 @@ Filename: "{app}\Vela.exe"; Description: "Запустить Vela"; Flags: posti
 [Code]
 var
   RegistrationNote: String;
+  RegistrationMoved: Boolean;
 
 function ShortcutFree(LinkName: String): Boolean;
 begin
@@ -96,18 +97,21 @@ function OpenForWrite(Name: String; Access, Share, Security, Disposition, Flags,
 function CloseFileHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
 
-function BrowserLocked: Boolean;
+function FileBlocked(Name: String; Access: LongWord): Boolean;
 var
-  Name: String;
   Handle: THandle;
 begin
   Result := False;
-  Name := ExpandConstant('{app}\Vela.exe');
   if not FileExists(Name) then exit;
   { Open an existing file without truncating it. Windows refuses write access to a mapped EXE. }
-  Handle := OpenForWrite(Name, $40000000, 0, 0, 3, 0, 0);
+  Handle := OpenForWrite(Name, Access, 0, 0, 3, 0, 0);
   Result := Handle = THandle(-1);
   if not Result then CloseFileHandle(Handle);
+end;
+
+function BrowserLocked: Boolean;
+begin
+  Result := FileBlocked(ExpandConstant('{app}\Vela.exe'), $40000000);
 end;
 
 function InitializeUninstall: Boolean;
@@ -144,6 +148,11 @@ var
 begin
   Result := BrowserCheck;
   if Result <> '' then exit;
+  if not WizardSilent and WizardIsTaskSelected('grouping') and
+     FileBlocked(ExpandConstant('{localappdata}\VelaBrowser\active.lock'), $80000000) then begin
+    Result := 'Перед переносом группировки закройте все окна Vela, включая старую копию, и повторите установку. Так браузер успеет сохранить вкладки.';
+    exit;
+  end;
   if HasFramework and (HasRuntime(HKLM32) or HasRuntime(HKCU)) then exit;
   Page := CreateOutputProgressPage('Компоненты Microsoft', 'Загрузка и установка недостающих компонентов');
   Page.Show;
@@ -193,15 +202,21 @@ begin
   Log('Vela package registration result ' + IntToStr(Code));
   case Code of
     0: exit;
-    2: RegistrationNote := 'Группировка уже привязана к другой папке Vela. Её регистрация оставлена на месте.';
+    2: RegistrationNote := 'Уже зарегистрирована другая версия пакета Vela. Привязка сохранена.';
     3: RegistrationNote := 'Регистрация отменена. Vela будет работать без группировки процессов.';
     6: RegistrationNote := 'Проверьте временный сертификат Vela в хранилище «Доверенные лица» компьютера.';
+    7: RegistrationNote := 'Закройте окна Vela и запустите установщик ещё раз, чтобы перенести группировку.';
+    8: RegistrationNote := 'Перенести группировку не удалось. Windows сохранила привязку к прежней папке. Профиль не изменён.';
+    9: RegistrationNote := 'Windows не подтвердила регистрацию новой или прежней папки. Закройте Vela и повторите установку с группировкой. Профиль не изменён.';
+    10: RegistrationMoved := True;
     else RegistrationNote := 'Windows не подтвердила группировку. Браузер установлен и может работать без неё.';
   end;
 end;
 
 procedure CurPageChanged(Page: Integer);
 begin
+  if (Page = wpFinished) and RegistrationMoved then
+    WizardForm.FinishedLabel.Caption := 'Vela установлена. Группировка процессов перенесена в новую папку. Обычный профиль браузера сохранён.';
   if (Page = wpFinished) and (RegistrationNote <> '') then
     MsgBox(RegistrationNote, mbInformation, MB_OK);
 end;

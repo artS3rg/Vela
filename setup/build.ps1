@@ -10,7 +10,7 @@ if(!$compiler){ throw 'Install .NET SDK 8 or newer.' }
 $refs=@('mscorlib','System','System.Core','System.Windows.Forms','System.Runtime.WindowsRuntime','System.Runtime')|ForEach-Object { "/reference:$fx\$_.dll" }
 $refs+=@('Foundation','Management','ApplicationModel','Storage','System')|ForEach-Object { "/reference:$env:WINDIR\System32\WinMetadata\Windows.$_.winmd" }
 $helper=Join-Path $stage 'Vela.Identity.exe'
-& dotnet $compiler /noconfig /nostdlib+ /nologo /target:winexe /platform:x64 /optimize+ /deterministic+ /langversion:latest /codepage:65001 "/win32manifest:$PSScriptRoot\identity.manifest" "/win32icon:$root\src\Vela.ico" "/out:$helper" $refs "/resource:$root\src\Vela.cer,Vela.cer" "$PSScriptRoot\Identity.cs"
+& dotnet $compiler /noconfig /nostdlib+ /nologo /target:winexe /platform:x64 /optimize+ /deterministic+ /langversion:latest /codepage:65001 "/win32manifest:$PSScriptRoot\identity.manifest" "/win32icon:$root\src\Vela.ico" "/out:$helper" $refs "/resource:$root\src\Vela.cer,Vela.cer" "$PSScriptRoot\Identity.cs" "$PSScriptRoot\Registration.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Platform helper compilation failed.' }
 function Get-SetupInput([string]$Path,[string]$Uri,[string]$Hash) {
     if(!(Test-Path -LiteralPath $Path)) {Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Path}
