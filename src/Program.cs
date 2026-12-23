@@ -12,7 +12,7 @@ using System.Threading;
 [assembly:AssemblyTitle("Vela")]
 [assembly:AssemblyProduct("Vela")]
 [assembly:AssemblyDescription("Vela • мини-браузер")]
-[assembly:AssemblyVersion("1.6.3.0")]
+[assembly:AssemblyVersion("1.6.4.0")]
 
 namespace Vela {
 static class Start {
