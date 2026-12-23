@@ -22,16 +22,14 @@ if((Get-AuthenticodeSignature -LiteralPath $make).Status -ne 'Valid'){throw 'Che
 $dir=New-Item -ItemType Directory -Force -Path "$root/dist"
 $stage=New-Item -ItemType Directory -Path (Join-Path $dir.FullName ("identity-"+[guid]::NewGuid().ToString('N')))
 Copy-Item -LiteralPath $source -Destination $stage.FullName
+$layout=& "$PSScriptRoot/build-identity-icons.ps1" -SdkBin $SdkBin
+# Keep the original three fallback files in the identity package. Windows resolves
+# all logos and the resource index against the external location at runtime.
 $assets=New-Item -ItemType Directory -Path "$stage/Assets"
-Add-Type -AssemblyName System.Drawing
-foreach($n in 44,50,150) {
-    $file=if($n -eq 50){'StoreLogo.png'}else{"Square${n}x${n}Logo.png"}
-    $ico=[System.Drawing.Icon]::new((Join-Path $root 'src/Vela.ico'),$n,$n)
-    $img=$ico.ToBitmap()
-    $resized=[System.Drawing.Bitmap]::new($img,$n,$n)
-    try {$resized.Save((Join-Path $assets.FullName $file),[System.Drawing.Imaging.ImageFormat]::Png)}
-    finally {$resized.Dispose();$img.Dispose();$ico.Dispose()}
+foreach($file in 'Square44x44Logo.png','Square150x150Logo.png','StoreLogo.png'){
+    Copy-Item -LiteralPath "$layout/Assets/$file" -Destination $assets.FullName
 }
+Compress-Archive -LiteralPath "$layout/Assets","$layout/resources.pri" -DestinationPath "$dir/Vela.Icons.zip" -Force
 # Windows SDK requires /nv because the referenced Vela.exe is outside the package.
 $target=Join-Path $dir.FullName 'Vela.Identity.msix'
 & $make pack /o /d $stage.FullName /nv /p $target
@@ -42,5 +40,8 @@ if($Sign){
     if($LASTEXITCODE -or (Get-AuthenticodeSignature -LiteralPath $target).SignerCertificate.Thumbprint -ne $pub.Thumbprint){
         throw 'Package signing failed.'
     }
+}
+if(Test-Path -LiteralPath "$dir/Vela.exe" -PathType Leaf){
+    & "$PSScriptRoot/install-identity-icons.ps1" -Directory $dir.FullName -Layout $layout
 }
 Get-FileHash -LiteralPath $target
