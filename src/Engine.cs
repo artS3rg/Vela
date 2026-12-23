@@ -111,6 +111,9 @@ partial class Shell {
             web.Settings.AreBrowserAcceleratorKeysEnabled=true;
             web.Settings.IsZoomControlEnabled=true;
             web.Settings.IsSwipeNavigationEnabled=true;
+            web.ContainsFullScreenElementChanged+=(s,e)=> {
+                if(Alive())Later(()=>{if(Alive())FullPageChanged(t);});
+            };
             view.AcceleratorKeyPressed+=(s,e)=>{
                 if(e.KeyEventKind!=CoreWebView2KeyEventKind.KeyDown && e.KeyEventKind!=CoreWebView2KeyEventKind.SystemKeyDown)return;
                 Keys key=(Keys)e.VirtualKey;
@@ -138,7 +141,10 @@ partial class Shell {
             web.SourceChanged+=(s,e)=>{
                 if(!Alive())return;
                 if(Nav.Valid(web.Source)) {
-                    if(e.IsNewDocument)ClearVideo(t);
+                    if(e.IsNewDocument) {
+                        if(fullPage==t)ExitFullPage(false);
+                        ClearVideo(t);
+                    }
                     if(e.IsNewDocument || t.IconHost!=new Uri(web.Source).IdnHost)t.ClearIcon();
                     t.Url=web.Source;
                 } else if(t.CreatedByPage&&EmptyWindow(web.Source)) {

@@ -82,6 +82,10 @@ partial class Shell {
         return HTCAPTION;
     }
     protected override void WndProc(ref Message m) {
+        if(fullPage!=null) {
+            if(m.Msg==WM_NCHITTEST) {m.Result=(IntPtr)HTCLIENT;return;}
+            if(m.Msg==WM_SYSCOMMAND && ((int)m.WParam&0xfff0)==SC_MAXIMIZE)return;
+        }
         if(started && !ending && ((m.Msg==WM_SYSCOMMAND && ((int)m.WParam&0xfff0)==SC_MINIMIZE)
             || (m.Msg==5 && (int)m.WParam==1)))RememberFocus();
         if(m.Msg==0x46 && started && !ending) { // WM_WINDOWPOSCHANGING

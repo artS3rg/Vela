@@ -83,7 +83,7 @@ partial class Shell {
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void OnPaint(PaintEventArgs e) {
         var g=e.Graphics;g.Clear(Bg);hits.Clear();
-        if(ending||current==null||W<100||H<100)return;
+        if(fullPage!=null||ending||current==null||W<100||H<100)return;
         g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         PaintBar(g);
         if(mode!=ScreenKind.Web)PaintList(g);

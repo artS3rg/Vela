@@ -10,6 +10,8 @@ using System.Windows.Forms;
 
 namespace Vela {
 partial class Shell {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SetActiveWindow(IntPtr window);
     // WebProxy bypasses loopback even when bypassOnLocal is false.
     sealed class FixtureProxy:IWebProxy {
         public Uri Endpoint;
@@ -62,11 +64,12 @@ partial class Shell {
             Check(editing && address.Focused && address.Text==current.Url,"edit only after click");
             address.Text="local draft";address.Select(4,0);
             using(var second=new Form{Size=new Size(220,100),Text="Vela test"}) {
-                second.Show();second.Activate();
+                // Keep this focus test within our own UI thread even when another app is foreground.
+                second.Show(this);SetActiveWindow(second.Handle);
                 await WaitFor(()=>ActiveForm==second,35);
                 await Task.Delay(150);
                 Check(Idle(),"editing ends on deactivation");
-                Activate();await WaitFor(()=>ActiveForm==this,35);
+                SetActiveWindow(Handle);await WaitFor(()=>ActiveForm==this,35);
                 await Task.Delay(200);
                 Check(Idle() && address.Text==current.Url,"switch back without focus");
                 ClickAddress();

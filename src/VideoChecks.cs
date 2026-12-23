@@ -16,6 +16,52 @@ partial class Shell {
         Activate();await Task.Delay(400);
         Check(!minimized && WindowState==FormWindowState.Normal,"restore");
     }
+    async Task CheckFullScreen(Page tab) {
+        var web=tab.Web;
+        var normal=Bounds;
+        var monitor=Screen.FromHandle(Handle).Bounds;
+        async Task Enter(string element,string outer=null) {
+            var response=await DevCall(web,"Runtime.evaluate",new {
+                expression=element+".requestFullscreen()",userGesture=true,awaitPromise=true
+            });
+            Check(!response.ContainsKey("exceptionDetails"),"page requests fullscreen");
+            await WaitFor(()=>fullPage==tab,35);
+            await Task.Delay(250);
+            var view=surface.RectangleToScreen(tab.View.Bounds);
+            File.AppendAllText(report,"screen "+monitor+" video "+view+" frame "+Bounds+"\n");
+            Check(monitor==view && surface.Top==0 && !address.Visible && CheckHit(70,2)==HTCLIENT,
+                "WebView covers entire current monitor, including taskbar and title bar");
+            Check(await web.ExecuteScriptAsync("document.fullscreenElement==="+(outer??element)+"&&!testV.paused")=="true","same player still playing");
+        }
+        await Enter("testV");
+        await web.ExecuteScriptAsync("void document.exitFullscreen()");
+        await WaitFor(()=>fullPage==null);
+        Check(Bounds==normal && surface.Top==D(TopBar),"player button restores normal window");
+        WindowAction(1);await Task.Delay(250);
+        var maximized=Bounds;
+        await Enter("document.body");
+        Check(IsCommand(Keys.Escape),"Escape routed to shell");
+        Command(Keys.Escape);await Task.Delay(350);
+        Check(fullPage==null && !web.ContainsFullScreenElement && WindowState==FormWindowState.Maximized && Bounds==maximized,"Escape restores maximized window");
+        WindowAction(1);await Task.Delay(250);
+        File.AppendAllText(report,"restore "+Bounds+" normal "+normal+"\n");
+        Check(Bounds==normal,"restored normal bounds after maximize");
+        await Enter("testV");
+        var extra=Add();await Task.Delay(350);
+        Check(fullPage==null && !web.ContainsFullScreenElement && Bounds==normal && !surface.Visible,"tab switch exits fullscreen");
+        ClosePage(extra);await Task.Delay(250);
+        Check(current==tab && tab.Web==web && surface.Visible && surface.Top==D(TopBar),"tab returns with toolbar");
+        await web.ExecuteScriptAsync("window.playerFrame=document.createElement('iframe');playerFrame.allowFullscreen=true;document.body.appendChild(playerFrame)");
+        await Enter("playerFrame.contentDocument.body","playerFrame");
+        Command(Keys.Escape);await Task.Delay(350);
+        Check(!web.ContainsFullScreenElement && Bounds==normal && surface.Top==D(TopBar),"embedded player exits fullscreen");
+        await web.ExecuteScriptAsync("playerFrame.remove()");
+        await Enter("testV");
+        await MinRestore();
+        if(fullPage!=null)Command(Keys.Escape);
+        await Task.Delay(350);
+        Check(Bounds==normal && surface.Top==D(TopBar) && !web.ContainsFullScreenElement,"restore after minimizing fullscreen video");
+    }
     async Task CheckVideo(string root) {
         bool live=requests.Length>0;
         if(!live){
@@ -51,6 +97,7 @@ partial class Shell {
             if(live && i%5==0)await web.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>{v.muted=true;v.play().catch(()=>{})})");
         }
         Check(playing,"video playing");
+        if(!live)await CheckFullScreen(tab);
         if(live)await Task.Delay(2500);
         Check(IsCommand(Keys.Control|Keys.Shift|Keys.P),"keyboard shortcut");
         Command(Keys.Control|Keys.Shift|Keys.P);
@@ -90,6 +137,20 @@ partial class Shell {
             await web.ExecuteScriptAsync("for(const h of ['vela-filter.invalid','ads.vela-filter.invalid']){const img=new Image();img.src='https://'+h+'/vela-dry-check.png';document.body.appendChild(img)}");
             await Task.Delay(1500);
             Check(tab.Blocked==2,"native filter intercepts base and subdomain: "+tab.Blocked);
+            var original=Bounds;
+            async Task FullBody() {
+                await DevCall(current.Web,"Runtime.evaluate",new {
+                    expression="document.body.requestFullscreen()",userGesture=true,awaitPromise=true
+                });
+                await WaitFor(()=>fullPage==current,40);
+            }
+            await FullBody();
+            Go(root+"/3");
+            await WaitFor(()=>current.Title.StartsWith("Vela Test 3") && !current.Loading);
+            Check(fullPage==null && Bounds==original,"navigation restores window");
+            await FullBody();
+            ClosePage(tab);await Task.Delay(250);
+            Check(fullPage==null && current==second && surface.Top==D(TopBar) && Bounds==original,"closing fullscreen tab restores window");
         }
         File.AppendAllText(report,"DONE\n");
     }

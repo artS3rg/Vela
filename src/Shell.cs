@@ -259,7 +259,8 @@ partial class Shell : Form {
     void LayoutNow() {
         if(WindowState==FormWindowState.Minimized)return;
         W=(int)(ClientSize.Width/scale); H=(int)(ClientSize.Height/scale);
-        surface.SetBounds(0,D(TopBar),ClientSize.Width,Math.Max(1,ClientSize.Height-D(TopBar)));
+        int top=fullPage==null?D(TopBar):0;
+        surface.SetBounds(0,top,ClientSize.Width,Math.Max(1,ClientSize.Height-top));
         PositionAddress();
         search.SetBounds(D(SearchBox.X+48),D(SearchBox.Y+29)-search.PreferredHeight/2,D(SearchBox.Width-106),search.PreferredHeight);
         if(current?.View!=null) current.View.Bounds=surface.ClientRectangle;
@@ -301,6 +302,7 @@ partial class Shell : Form {
         Invalidate();
     }
     void Toggle(ScreenKind next) {
+        ExitFullPage(true);
         if(next==ScreenKind.Settings && mode>=ScreenKind.Settings)next=mode;
         mode=mode==next?ScreenKind.Web:next; offset=0;
         ActiveControl=null; Sync(); FocusPage();
@@ -320,6 +322,7 @@ partial class Shell : Form {
         EndAddress(false);
         ActiveControl=null;
         if(current!=null && current!=t){
+            ExitFullPage(true);
             if(current.View!=null)current.View.IsVisible=false;
             current.Used=DateTime.UtcNow;
         }
@@ -332,6 +335,7 @@ partial class Shell : Form {
         Trim();
     }
     void Release(Page t) {
+        if(fullPage==t && !ending)ExitFullPage(false);
         ClearVideo(t);t.OpeningVideo=false;t.Low=false;t.NextCheck=DateTime.MinValue;
         t.FilterId=null;t.FilterPending=false;
         t.Generation++; t.Opening=t.Loading=t.Checking=t.Audio=t.Protected=false;
@@ -426,6 +430,7 @@ partial class Shell : Form {
         Save(); Invalidate();
     }
     bool IsCommand(Keys k) {
+        if(k==Keys.Escape && fullPage!=null)return true;
         return k==(Keys.Control|Keys.Shift|Keys.P)||k==(Keys.Control|Keys.Shift|Keys.N)||k==(Keys.Control|Keys.T)||k==(Keys.Control|Keys.W)||k==(Keys.Control|Keys.H)||k==(Keys.Control|Keys.D)
             ||k==(Keys.Control|Keys.Shift|Keys.E)||k==(Keys.Control|Keys.Shift|Keys.O)||k==(Keys.Control|Keys.Shift|Keys.T)||k==(Keys.Control|Keys.R)||k==Keys.F5
             ||k==(Keys.Alt|Keys.Left)||k==(Keys.Alt|Keys.Right)||k==(Keys.Control|Keys.Tab)||k==(Keys.Control|Keys.Shift|Keys.Tab)||k==(Keys.Shift|Keys.Escape)
@@ -434,6 +439,7 @@ partial class Shell : Form {
     void Command(Keys k) {
         if(current==null)return;
         switch(k) {
+            case Keys.Escape:ExitFullPage(true);break;
             case Keys.Control|Keys.Shift|Keys.P:ToggleVideo();break;
             case Keys.Control|Keys.Shift|Keys.N:if(isPrivate)Add();else OpenOther();break;
             case Keys.Control|Keys.T:Add();break;
